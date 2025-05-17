@@ -2,6 +2,7 @@
 #include <MIDI.h>
 #include <array>
 #include "Bounce2.h"
+#include "JoystickMapping.h"
 
 #define PIN_BUTTON_1 2
 #define PIN_BUTTON_JOYSTICK 12
@@ -18,7 +19,19 @@ static std::array<Bounce, 10> buttons;
 constexpr std::array<uint8_t, 10> s_buttonsToMidiNotes {40, 41, 43, 45, 46, 44, 42, 37, 39, 38};
 
 MIDI_CREATE_INSTANCE(HardwareSerial, Serial1, MIDI);
-constexpr int s_midiChannel = 6;
+constexpr int s_midiChannel = 9;
+
+std::function<void(uint8_t, uint8_t, uint8_t)> s_sendCC = [](uint8_t cc, uint8_t value, uint8_t channel) {
+  if (cc > 0)
+    MIDI.sendControlChange(cc, value, channel);
+};
+
+std::array<JoystickMapping, 4> joysticks {
+  JoystickMapping(JoystickDirection::Left,  s_sendCC, 0, {}),
+  JoystickMapping(JoystickDirection::Right, s_sendCC, 0, {}),
+  JoystickMapping(JoystickDirection::Down,  s_sendCC, 35, {8}, true), // Master filter width
+  JoystickMapping(JoystickDirection::Up,    s_sendCC, 34, {8}), // Master filter base
+};
 
 void playStartupSequence()
 {
@@ -31,22 +44,6 @@ void playStartupSequence()
     pinMode(PIN_BUTTON_1 + i, INPUT_PULLUP);
     delayMicroseconds(1000*100);
   }
-}
-
-uint8_t getMappedJoystickValue(int rawValue, int centerValue)
-{
-  constexpr uint8_t s_targetCenterValue = 64;
-  constexpr int s_joystickCenterZone = 1;
-
-    if (abs(rawValue - centerValue) <= s_joystickCenterZone) {
-      return s_targetCenterValue;
-    } else if (rawValue < centerValue) {
-      const auto mappedValue = map(rawValue, 0, centerValue - s_joystickCenterZone, 0, s_targetCenterValue);
-      return uint8_t(max(mappedValue, 0));
-    } else {
-      const auto mappedValue = map(rawValue, centerValue + s_joystickCenterZone, 1023, s_targetCenterValue, 127);
-      return uint8_t(min(mappedValue, 127));
-    }
 }
 
 void setup()
@@ -104,26 +101,12 @@ void loop()
       Serial.println("Joystick button is released");
   }
 
-  const auto joystickX = analogRead(PIN_JOYSTICK_X);
-  const auto joystickY = analogRead(PIN_JOYSTICK_Y);
+  // It's wired in reverse
+  const auto joystickX = analogRead(PIN_JOYSTICK_Y);
+  const auto joystickY = analogRead(PIN_JOYSTICK_X);
 
-  const auto mappedX = getMappedJoystickValue(joystickX, joystickCenterX);
-  const auto mappedY = getMappedJoystickValue(joystickY, joystickCenterY);
-
-  static uint8_t lastJoystickX = 0;
-  static uint8_t lastJoystickY = 0;
-
-  if (mappedX != lastJoystickX) {
-    lastJoystickX = mappedX;
-
-    Serial.printf("X CC: %d (raw: %d)\n", mappedX, joystickX);
-    MIDI.sendControlChange(77, mappedX, s_midiChannel);
-  }
-
-  if (mappedY != lastJoystickY) {
-    lastJoystickY = mappedY;
-
-    Serial.printf("Y CC: %d (raw: %d)\n", mappedY, joystickY);
-    MIDI.sendAfterTouch(mappedY, s_midiChannel);
-  }
+  joysticks[Left].processAndSendCC(joystickX, joystickCenterX);
+  joysticks[Right].processAndSendCC(joystickX, joystickCenterX);
+  joysticks[Down].processAndSendCC(joystickY, joystickCenterY);
+  joysticks[Up].processAndSendCC(joystickY, joystickCenterY);
 }
