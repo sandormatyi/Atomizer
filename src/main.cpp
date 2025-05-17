@@ -15,8 +15,26 @@ static int joystickCenterX = 0;
 static int joystickCenterY = 0;
 static Bounce joystickButton;
 
+struct MidiCommand {
+  uint8_t channel;
+  uint8_t note;
+};
+
 static std::array<Bounce, 10> buttons;
-constexpr std::array<uint8_t, 10> s_buttonsToMidiNotes {40, 41, 43, 45, 46, 44, 42, 37, 39, 38};
+constexpr std::array<MidiCommand, 10> s_buttonsToMidiCommands {
+  MidiCommand{6, 61}, // AB rec
+  MidiCommand{6, 62}, // CD rec
+  MidiCommand{7, 61}, // AB rec
+  MidiCommand{7, 62}, // CD rec
+
+  MidiCommand{4, 63}, // SRC3 rec
+  MidiCommand{1, 1},
+  MidiCommand{1, 1},
+
+  MidiCommand{5, 60}, // Combo rec
+  MidiCommand{5, 64}, // Pickup play/stop
+  MidiCommand{5, 71}  // SEQ sync + start
+};
 
 MIDI_CREATE_INSTANCE(HardwareSerial, Serial1, MIDI);
 constexpr int s_midiChannel = 9;
@@ -82,13 +100,13 @@ void loop()
     if (buttons[i].fell()) {
       Serial.printf("Button %d is pressed\n", i);
 
-      MIDI.sendNoteOn(s_buttonsToMidiNotes[i], 127, s_midiChannel);
+      MIDI.sendNoteOn(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
     }
 
     if (buttons[i].rose()) {
       Serial.printf("Button %d is released\n", i);
 
-      MIDI.sendNoteOff(s_buttonsToMidiNotes[i], 127, s_midiChannel);
+      MIDI.sendNoteOff(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
     }
   }
 
