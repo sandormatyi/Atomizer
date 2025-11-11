@@ -4,6 +4,14 @@
 #include "Bounce2.h"
 #include "JoystickMapping.h"
 
+#define DEBUG 1
+
+#ifdef DEBUG
+#define LOG(...) Serial.printf(__VA_ARGS__)
+#else
+#define LOG(...) ;
+#endif
+
 #define PIN_BUTTON_1 2
 #define PIN_BUTTON_JOYSTICK 12
 #define PIN_JOYSTICK_X 15
@@ -87,7 +95,7 @@ void setup()
   while (!Serial && millis() < 5000)
     ;
 
-  Serial.printf("Joystick center values\nX: %d, Y: %d\n", joystickCenterX, joystickCenterY);
+  LOG("Joystick center values\nX: %d, Y: %d\n", joystickCenterX, joystickCenterY);
 
   MIDI.begin();
 }
@@ -98,13 +106,13 @@ void loop()
     buttons[i].update();
 
     if (buttons[i].fell()) {
-      Serial.printf("Button %d is pressed\n", i);
+      LOG("Button %d is pressed\n", i);
 
       MIDI.sendNoteOn(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
     }
 
     if (buttons[i].rose()) {
-      Serial.printf("Button %d is released\n", i);
+      LOG("Button %d is released\n", i);
 
       MIDI.sendNoteOff(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
     }
@@ -112,11 +120,11 @@ void loop()
 
   joystickButton.update();
   if (joystickButton.fell()) {
-      Serial.println("Joystick button is pressed");
+      LOG("Joystick button is pressed\n");
   }
 
   if (joystickButton.rose()) {
-      Serial.println("Joystick button is released");
+      LOG("Joystick button is released\n");
   }
 
   // It's wired in reverse
