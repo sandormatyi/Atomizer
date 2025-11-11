@@ -47,6 +47,11 @@ constexpr std::array<MidiCommand, 10> s_buttonsToMidiCommands {
 MIDI_CREATE_INSTANCE(HardwareSerial, Serial1, MIDI);
 constexpr int s_midiChannel = 9;
 
+static bool midiClock_isRunning = false;
+static uint8_t midiClock_clocks = 0;
+static uint8_t midiClock_quarterNotes = 0;
+static uint8_t midiClock_bars = 0;
+
 std::function<void(uint8_t, uint8_t, uint8_t)> s_sendCC = [](uint8_t cc, uint8_t value, uint8_t channel) {
   if (cc > 0)
     MIDI.sendControlChange(cc, value, channel);
@@ -102,37 +107,59 @@ void setup()
 
 void loop()
 {
-  for (size_t i = 0; i < buttons.size(); ++i) {
-    buttons[i].update();
+  // Read MIDI clock messages and flash lights
+  if (MIDI.read()) {
+    const auto type = MIDI.getType();
+    
+    if (type == midi::MidiType::Clock) {
+      if (midiClock_isRunning) {
+        midiClock_clocks = (midiClock_clocks + 1) % 24;
 
-    if (buttons[i].fell()) {
-      LOG("Button %d is pressed\n", i);
+        if (midiClock_clocks == 12) {
+          pinMode(PIN_BUTTON_1 + 6 - midiClock_quarterNotes + 1, INPUT_PULLUP);
+        }
+        if (midiClock_clocks == 0) {
+          midiClock_quarterNotes = ((midiClock_quarterNotes + 1) % 4);
 
-      MIDI.sendNoteOn(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
+          pinMode(PIN_BUTTON_1 + 6, midiClock_quarterNotes > 0 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+          pinMode(PIN_BUTTON_1 + 5, midiClock_quarterNotes > 1 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+          pinMode(PIN_BUTTON_1 + 4, midiClock_quarterNotes > 2 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+
+          LOG("Beat\n");
+          if (midiClock_quarterNotes == 0) {
+            midiClock_bars = ((midiClock_bars + 1) % 4);
+
+            pinMode(PIN_BUTTON_1 + 0, midiClock_bars >= 0 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+            pinMode(PIN_BUTTON_1 + 1, midiClock_bars >= 1 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+            pinMode(PIN_BUTTON_1 + 2, midiClock_bars >= 2 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+            pinMode(PIN_BUTTON_1 + 3, midiClock_bars >= 3 ? OUTPUT_OPENDRAIN : INPUT_PULLUP);
+
+            LOG("Bar\n");
+            if (midiClock_bars == 0) {
+              LOG("4 Bar\n");
+            }
+          }
+        }
+      }
+    } else if (type == midi::MidiType::Start) {
+      LOG("MIDI Start received\n");
+      midiClock_isRunning = true;
+      midiClock_clocks = 0;
+      midiClock_quarterNotes = 0;
+      midiClock_bars = 0;
+      pinMode(PIN_BUTTON_1 + midiClock_quarterNotes, OUTPUT_OPENDRAIN);
+    } else if (type == midi::MidiType::Continue) {
+      LOG("MIDI Continue received\n");
+      midiClock_isRunning = true;
+    } else if (type == midi::MidiType::Stop) {
+      LOG("MIDI Stop received\n");
+
+      if (!midiClock_isRunning) {
+        for (size_t i = 0; i < buttons.size(); ++i) {
+          pinMode(PIN_BUTTON_1 + i, INPUT_PULLUP);
+        }
+      }
+      midiClock_isRunning = false;
     }
-
-    if (buttons[i].rose()) {
-      LOG("Button %d is released\n", i);
-
-      MIDI.sendNoteOff(s_buttonsToMidiCommands[i].note, 127, s_buttonsToMidiCommands[i].channel);
-    }
   }
-
-  joystickButton.update();
-  if (joystickButton.fell()) {
-      LOG("Joystick button is pressed\n");
-  }
-
-  if (joystickButton.rose()) {
-      LOG("Joystick button is released\n");
-  }
-
-  // It's wired in reverse
-  const auto joystickX = analogRead(PIN_JOYSTICK_Y);
-  const auto joystickY = analogRead(PIN_JOYSTICK_X);
-
-  joysticks[Left].processAndSendCC(joystickX, joystickCenterX);
-  joysticks[Right].processAndSendCC(joystickX, joystickCenterX);
-  joysticks[Down].processAndSendCC(joystickY, joystickCenterY);
-  joysticks[Up].processAndSendCC(joystickY, joystickCenterY);
 }
